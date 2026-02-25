@@ -1,67 +1,88 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from "vue"
+import { ref, onMounted, onBeforeUnmount, nextTick } from "vue"
 
-const rawImages = ref(
-  Object.values(
-    import.meta.glob("../assets/gallery/*.{jpg,jpeg,png,webp}", {
-      eager: true,
-      as: "url",
-    })
-  )
+/* Load images */
+const images = Object.values(
+  import.meta.glob("../assets/gallery/*.{jpg,jpeg,png,webp}", {
+    eager: true,
+    as: "url",
+  })
 )
 
+/* Slides:
+   [last] [images...] [placeholder] [images...] [first]
+*/
+const slides = [
+  images[images.length - 1],
+  ...images,
+  "__placeholder__",
+  ...images,
+  images[0],
+]
+
 const trackRef = ref(null)
-const slideWidth = 300
-const interval = 3500
+const currentIndex = ref(1)
+const slideWidth = ref(0)
+
+const INTERVAL = 3500
 let timer = null
 
-// The track always starts centered on the "active" slide
-const centerOffset = slideWidth
-
-function slideNext() {
+function updateTransform(animated = true) {
   const track = trackRef.value
   if (!track) return
 
-  // Animate from center → left
-  track.style.transition = "transform 0.5s ease"
-  track.style.transform = `translateX(-${centerOffset + slideWidth}px)`
+  track.style.transition = animated ? "transform 0.5s ease" : "none"
+  track.style.transform = `translate3d(-${currentIndex.value * slideWidth.value}px, 0, 0)`
+}
 
+function nextSlide() {
+  currentIndex.value++
+  updateTransform(true)
+
+  const track = trackRef.value
   track.addEventListener(
     "transitionend",
     () => {
-      // Rotate real data
-      const first = rawImages.value.shift()
-      rawImages.value.push(first)
+      // Snap when hitting clones
+      if (currentIndex.value === slides.length - 1) {
+        currentIndex.value = 1
+        updateTransform(false)
+      }
 
-      // Snap back to centered position (invisible)
-      track.style.transition = "none"
-      track.style.transform = `translateX(-${centerOffset}px)`
+      if (currentIndex.value === 0) {
+        currentIndex.value = slides.length - 2
+        updateTransform(false)
+      }
     },
     { once: true }
   )
 }
 
-function startAutoplay() {
-  stopAutoplay()
-  timer = setInterval(slideNext, interval)
+function start() {
+  stop()
+  timer = setInterval(nextSlide, INTERVAL)
 }
 
-function stopAutoplay() {
+function stop() {
   if (timer) {
     clearInterval(timer)
     timer = null
   }
 }
 
-onMounted(() => {
-  // Initial centered position
-  if (trackRef.value) {
-    trackRef.value.style.transform = `translateX(-${centerOffset}px)`
+onMounted(async () => {
+  await nextTick()
+
+  const firstSlide = trackRef.value?.children[0]
+  if (firstSlide) {
+    slideWidth.value = firstSlide.offsetWidth + 20 // include gap
   }
-  startAutoplay()
+
+  updateTransform(false)
+  start()
 })
 
-onBeforeUnmount(stopAutoplay)
+onBeforeUnmount(stop)
 </script>
 
 <template>
@@ -70,21 +91,26 @@ onBeforeUnmount(stopAutoplay)
 
     <div
       class="carousel"
-      @mouseenter="stopAutoplay"
-      @mouseleave="startAutoplay"
+      @mouseenter="stop"
+      @mouseleave="start"
+      @touchstart="stop"
+      @touchend="start"
     >
       <div class="viewport">
         <div class="track" ref="trackRef">
           <div
-            v-for="(img, i) in rawImages"
+            v-for="(item, i) in slides"
             :key="i"
             class="slide"
+            :class="{ placeholder: item === '__placeholder__' }"
           >
-            <img :src="img" alt="Baked goods" />
-          </div>
+            <template v-if="item !== '__placeholder__'">
+              <img :src="item" alt="Gallery image" />
+            </template>
 
-          <div class="slide placeholder">
-            More to come…
+            <template v-else>
+              More to come…
+            </template>
           </div>
         </div>
       </div>
@@ -109,17 +135,18 @@ h2 {
   justify-content: center;
 }
 
-/* VIEWPORT — THIS CREATES THE PEEK */
+/* VIEWPORT */
 .viewport {
-  width: 380px;           /* 300 + 40 + 40 */
-  padding: 0 40px;
   overflow: hidden;
+  width: 100%;
+  max-width: 900px;
 }
 
 /* TRACK */
 .track {
   display: flex;
   gap: 20px;
+  will-change: transform;
 }
 
 /* SLIDES */
@@ -130,7 +157,9 @@ h2 {
   overflow: hidden;
   flex-shrink: 0;
   background: #f4f0ec;
-  transition: box-shadow 0.25s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .slide img {
@@ -139,15 +168,8 @@ h2 {
   object-fit: cover;
 }
 
-.slide:hover {
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.18);
-}
-
 /* PLACEHOLDER */
 .placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background: #eee2dc;
   font-style: italic;
   font-size: 1.2rem;
@@ -156,11 +178,6 @@ h2 {
 
 /* DESKTOP */
 @media (min-width: 900px) {
-  .viewport {
-    width: 840px;
-    padding: 0;
-  }
-
   .slide {
     width: 260px;
   }

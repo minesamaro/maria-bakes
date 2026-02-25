@@ -128,7 +128,7 @@
 
   .hero-mobile {
     display: flex;
-    margin: auto;
+    margin: auto auto 5rem auto;
   }
 }
 
